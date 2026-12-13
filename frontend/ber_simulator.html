@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AeroOps AI | Airport Flight Operations Simulator</title>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#e8f4fa;background:#06131e;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;overflow:hidden}canvas{display:block}button{cursor:pointer;color:#def9ff;background:#133346;border:1px solid #376778;border-radius:8px;padding:9px 11px;font-weight:700}button:hover{background:#23586c}button.active{background:#107985;border-color:#65dfe0}button:disabled{opacity:.45;cursor:not-allowed}
+.hud{position:fixed;inset:0;pointer-events:none}.brand,.toolbar,.sidebar,.footer,.quick-stats{pointer-events:auto;backdrop-filter:blur(12px);background:#071b2cdd;border:1px solid #345468;box-shadow:0 10px 40px #0002}
+.brand{position:absolute;top:17px;left:18px;padding:13px 17px;border-radius:13px;max-width:440px}.kicker{font-size:10px;letter-spacing:2px;color:#69dfda;font-weight:800}.brand h1{font-size:19px;margin:4px 0 3px}.brand p{color:#9dbfd0;font-size:11px;margin:0}
+.toolbar{position:absolute;top:17px;right:18px;display:flex;flex-wrap:wrap;gap:6px;border-radius:12px;padding:8px;max-width:min(800px,66vw)}.toolbar button{font-size:12px;padding:8px}
+.sidebar{position:absolute;right:18px;bottom:18px;top:93px;width:335px;overflow:auto;border-radius:14px;padding:14px 15px}.sidebar.collapsed{top:auto;max-height:unset}.sidebar.collapsed .panel-content{display:none}.sidebar h2{font-size:16px;margin:2px 0 12px}.sidebar h3{font-size:13px;color:#a0e8e2;margin:16px 0 8px}.row{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #24465b;padding:6px 0;font-size:12px}.row>span:first-child{color:#a5bdcc}.row b{font-weight:700;max-width:65%;text-align:right;overflow-wrap:anywhere}.highlight{color:#68e8cc}.muted{color:#9eb9c9}.notice{padding:10px;border:1px solid #3a6070;background:#102d40;border-radius:8px;color:#bad5e1;font-size:11px;line-height:1.45}.flights{display:grid;gap:5px;margin-top:7px}.flight{display:flex;justify-content:space-between;gap:6px;width:100%;text-align:left}.flight.selected{background:#126274;border-color:#76f4e6}.flight small{display:block;color:#a7becc;font-size:10px;margin-top:2px}.flight .airline-name{font-size:10px;color:#cbeaf4}.swatch{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none;margin-right:6px;box-shadow:0 0 0 1px #ffffff66}.flight .stage{font-size:10px;color:#8ce9d0;text-align:right;align-self:center;max-width:88px}.detail{padding:10px;border:1px solid #2c6070;border-radius:10px;background:#0b293a;font-size:12px}.detail-title{color:#81f4db;font-size:16px;font-weight:850}.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.actions button{font-size:11px}.footer{position:absolute;left:18px;bottom:18px;border-radius:9px;padding:10px 13px;font-size:11px;max-width:min(570px,55vw)}.quick-stats{position:absolute;left:18px;top:107px;border-radius:10px;padding:11px 13px;font-size:12px;line-height:1.7}.quick-stats b{color:#7ce9cc}.error{color:#ffb3a5}.credit{font-size:10px;color:#9dbbc9;margin-top:10px;line-height:1.5}.credit a{color:#a1f3e7}.collapsed-only{display:none}.sidebar.collapsed .collapsed-only{display:block}.tiny{font-size:10px;line-height:1.5;color:#a5c1d0}.badge{border-radius:6px;background:#22465b;padding:3px 6px;font-size:10px}
+@media(max-width:950px){.brand{max-width:260px}.brand h1{font-size:14px}.toolbar{top:82px;left:9px;right:9px;max-width:unset}.quick-stats{top:142px;left:9px}.sidebar{top:142px;right:9px;bottom:9px;width:min(325px,calc(100vw - 18px))}.footer{display:none}.brand{left:9px;top:9px}.toolbar button{font-size:10px;padding:6px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head>
+<!-- AEROOPS AI LIVE BACKEND CONNECTION -->
+
+<div id="live-operations" style="
+    position:fixed;
+    bottom:20px;
+    left:20px;
+    background:rgba(5,15,30,0.92);
+    color:white;
+    padding:20px;
+    border-radius:12px;
+    font-family:Arial;
+    z-index:1000;
+    min-width:260px;
+">
+    <h3>✈️ AEROOPS AI LIVE</h3>
+
+    <p id="connection-status">Connecting...</p>
+
+    <p>Simulation Time:</p>
+    <h2 id="simulation-time">--:--:--</h2>
+
+    <p id="simulation-speed">Speed: --</p>
+
+    <p id="processed-events">Processed Events: 0</p>
+
+    <p id="latest-event">Latest Event: None</p>
+</div>
+
+<script>
+(() => {
+    let latestEvent = null;
+
+    function connectBackend() {
+        const socket = new WebSocket(
+            "ws://127.0.0.1:8001/ws/operations"
+        );
+
+        socket.onopen = () => {
+            document.getElementById(
+                "connection-status"
+            ).textContent = "🟢 Backend Connected";
+        };
+
+        socket.onmessage = (message) => {
+            const data = JSON.parse(message.data);
+
+            const time = data.simulation_time
+                .replace("T", " ")
+                .slice(0, 19);
+
+            document.getElementById(
+                "simulation-time"
+            ).textContent = time + " UTC";
+
+            document.getElementById(
+                "simulation-speed"
+            ).textContent = data.paused
+                ? "Simulation Paused"
+                : `Speed: ${data.speed}x`;
+
+            document.getElementById(
+                "processed-events"
+            ).textContent =
+                `Processed Events: ${data.processed_events}`;
+
+            if (data.new_events?.length > 0) {
+                latestEvent = data.new_events.at(-1);
+            }
+
+            if (latestEvent) {
+                document.getElementById(
+                    "latest-event"
+                ).textContent =
+                    `${latestEvent.flight_number}: ${latestEvent.status}`;
+            }
+        };
+
+        socket.onclose = () => {
+            document.getElementById(
+                "connection-status"
+            ).textContent = "🔴 Disconnected";
+
+            setTimeout(connectBackend, 3000);
+        };
+    }
+
+    connectBackend();
+})();
+</script>
+<body>
+<div class="hud">
+  <div class="brand"><div class="kicker">AEROOPS AI / AIRPORT DIGITAL TWIN</div><h1>AIRPORT FLIGHT OPERATIONS</h1><p>Real airport geometry · Ready-made open-source GLB aircraft · Simulated movements</p></div>
+  <div class="toolbar">
+    <button id="orbit" class="active">Orbit camera</button><button id="focusTerminal">View terminals</button><button id="free">Free camera</button><button id="reset">Reset</button>
+    <button id="day" class="active">Day</button><button id="sunset">Sunset</button><button id="night">Night</button>
+    <button id="flow" title="Switch active runway direction; resets simulated flight paths">RWY 25 ←</button><button id="groundAssets" class="active" title="Toggle ready-made ground-support models">Ground assets: On</button><button id="jetbridges" class="active" title="Toggle animated passenger boarding bridges">Jet bridges: On</button><button id="labels" class="active" title="Show or hide aircraft callsign/airline labels">Labels: On</button><button id="speed">Speed 1×</button><button id="nose" title="If an external GLB faces the wrong direction, rotate all imported aircraft by 90 degrees">Aircraft nose ↻</button><button id="pause">Pause</button>
+  </div>
+  <div id="quickStats" class="quick-stats">✈ Airborne <b id="airborne">0</b> · Ground <b id="onGround">0</b><br>⏱ Demo elapsed <b id="simTime">00:00</b></div>
+  <div class="footer" id="sceneStatus">Loading airport and flights…</div>
+  <div class="sidebar" id="sidebar"><button id="collapse" style="float:right">Hide ▾</button><h2>✈ Operations</h2><div class="collapsed-only tiny">Open to manage aircraft</div>
+    <div class="panel-content">
+      <div class="row"><span>Airport</span><b>Case-study airport</b></div>
+      <div class="row"><span>Map features</span><b id="features">—</b></div>
+      <div class="row"><span>Ground assets</span><b id="groundAssetStatus">Checking local GLB files…</b></div><div class="row"><span>Jet bridges (animated)</span><b id="bridgeCount">0 mapped gate stands</b></div><div class="row"><span>Aircraft</span><b id="aircraftCount">0</b></div>
+      <div class="row"><span>Flight data</span><b id="flightSource">Loading…</b></div><div class="row"><span>GLB models</span><b id="modelStatus">Loading…</b></div>
+      <h3>Traffic and flight status</h3><div class="flights" id="flights"></div>
+      <h3>Selected aircraft</h3><div class="detail" id="detail"><span class="muted">Click an aircraft or a flight to view its live simulated status.</span></div>
+      <div class="actions"><button id="focus" disabled>Focus aircraft</button><button id="follow" disabled>Follow: Off</button><button id="hold" disabled>Ground hold +15s</button></div>
+      <p class="credit">Ground service GLBs: <a href="https://3dassets.dev/packs/airport-terminal-and-ground-operations" target="_blank" rel="noreferrer">3DAssets.dev</a> (CC0), placed approximately near OSM-mapped stands. These are <b>not</b> airport-specific building models.<br><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>.<br>Flight identifiers and observations: EUROCONTROL OPDI if exported. Aircraft GLBs: <a href="https://github.com/amvlab/aircraft-models" target="_blank" rel="noreferrer">amvlab aircraft-models</a>, CC BY 4.0, unmodified geometries scaled and centred for this demo; local original models are used if unavailable. <b>All 3D positions, timings, speeds, routes and flight phases are simulated</b>; not live or historical trajectories.</p>
+      <p class="tiny">Mouse drag: orbit · Scroll: zoom · Right drag: pan.<br>RWY 25 / 07 selects a <b>simulated</b> common runway flow.<br>Free camera: click, WASD / Q E / Shift; Esc to release.</p>
+    </div>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#94bcd6');scene.fog=new THREE.Fog('#94bcd6',16000,42000);
+const camera=new THREE.PerspectiveCamera(57,innerWidth/innerHeight,0.7,55000);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace=THREE.SRGBColorSpace;document.body.prepend(renderer.domElement);
+const orbit=new OrbitControls(camera,renderer.domElement);orbit.enableDamping=true;orbit.dampingFactor=.09;orbit.maxPolarAngle=Math.PI*.493;orbit.minDistance=65;orbit.maxDistance=18000;
+const free=new PointerLockControls(camera,renderer.domElement);
+let cameraMode='orbit',paused=false,speed=1,simSeconds=0,selected=null,follow=false,lastPanelAt=-10,lastListAt=-10,activeFlow='25',labelsVisible=true;
+const resetView={position:new THREE.Vector3(800,2100,3300),target:new THREE.Vector3(0,0,0)};
+function resetCamera(){if(free.isLocked)free.unlock();cameraMode='orbit';orbit.enabled=true;follow=false;syncFollowButton();camera.position.copy(resetView.position);orbit.target.copy(resetView.target);orbit.update();syncCameraButtons()}
+function syncCameraButtons(){$('orbit').classList.toggle('active',cameraMode==='orbit');$('free').classList.toggle('active',cameraMode==='free')}
+$('orbit').onclick=()=>{if(free.isLocked)free.unlock();cameraMode='orbit';orbit.enabled=true;syncCameraButtons()};
+$('free').onclick=()=>{cameraMode='free';follow=false;syncFollowButton();orbit.enabled=false;free.lock()};
+$('reset').onclick=resetCamera;
+free.addEventListener('unlock',()=>{cameraMode='orbit';orbit.enabled=true;syncCameraButtons()});free.addEventListener('lock',syncCameraButtons);
+$('collapse').onclick=()=>{const collapsed=$('sidebar').classList.toggle('collapsed');$('collapse').textContent=collapsed?'Show ▴':'Hide ▾'};
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause';$('pause').classList.toggle('active',paused)};
+$('speed').onclick=()=>{speed=({1:2,2:4,4:1})[speed];$('speed').textContent=`Speed ${speed}×`};
+$('labels').onclick=()=>{labelsVisible=!labelsVisible;for(const p of planes)p.label.visible=labelsVisible;$('labels').textContent=`Labels: ${labelsVisible?'On':'Off'}`;$('labels').classList.toggle('active',labelsVisible)};
+$('flow').onclick=()=>{activeFlow=activeFlow==='25'?'07':'25';$('flow').textContent=activeFlow==='25'?'RWY 25 ←':'RWY 07 →';for(const p of planes){p.phases=buildPhases(p.stand,p.runway,p.number);p.elapsed=0;updatePlane(p,0)}renderList();updateDetail()};
+$('focus').onclick=()=>{if(selected)focusOn(selected)};
+$('follow').onclick=()=>{if(!selected)return;follow=!follow;syncFollowButton();if(follow)focusOn(selected)};
+$('hold').onclick=()=>{if(!selected||selected.airborne)return;selected.holdRemaining+=15;updateDetail()};
+function syncFollowButton(){$('follow').textContent=follow?'Follow: On':'Follow: Off';$('follow').classList.toggle('active',follow)}
+
+const sky=new THREE.HemisphereLight(0xeaf8ff,0x59755b,2.1),sun=new THREE.DirectionalLight(0xfff4dc,2.5);sun.position.set(-2600,4000,1600);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-3500;sun.shadow.camera.right=3500;sun.shadow.camera.top=3500;sun.shadow.camera.bottom=-3500;sun.shadow.camera.far=13000;scene.add(sky,sun);
+function setLighting(mode){['day','sunset','night'].forEach(id=>$(id).classList.toggle('active',id===mode));let bg='#94bcd6';if(mode==='night'){bg='#071425';sky.intensity=.7;sun.intensity=.55;sun.color.set('#dbe8ff')}else if(mode==='sunset'){bg='#bd806e';sky.intensity=1.3;sun.intensity=2.1;sun.color.set('#ffd091')}else{sky.intensity=2.1;sun.intensity=2.5;sun.color.set('#fff4dc')}scene.background.set(bg);scene.fog.color.set(bg)}
+['day','sunset','night'].forEach(id=>$(id).onclick=()=>setLighting(id));
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(35000,35000),new THREE.MeshStandardMaterial({color:'#4d7956',roughness:1}));ground.rotation.x=-Math.PI/2;ground.position.y=-1;ground.receiveShadow=true;scene.add(ground);
+const mats={runway:new THREE.MeshStandardMaterial({color:'#28323d',side:THREE.DoubleSide,roughness:1}),taxiway:new THREE.MeshStandardMaterial({color:'#48545c',side:THREE.DoubleSide,roughness:1}),apron:new THREE.MeshStandardMaterial({color:'#858a90',side:THREE.DoubleSide}),terminal:new THREE.MeshStandardMaterial({color:'#8e9ca5',side:THREE.DoubleSide,roughness:.8}),parking_position:new THREE.MeshBasicMaterial({color:'#ffd35a',side:THREE.DoubleSide})};
+const project=o=>new THREE.Vector2((o.lon-13.5033)*67850,(52.3667-o.lat)*111320);
+const taxiGraph=new Map(),parking=[],terminalPolygons=[],rawRunways=[],planes=[];let runways=[];
+function nodeKey(p){return `${Math.round(p.x*10)/10},${Math.round(p.y*10)/10}`}
+function addEdge(a,b){const ka=nodeKey(a),kb=nodeKey(b);if(ka===kb)return;const d=a.distanceTo(b);for(const [k,other] of [[ka,kb],[kb,ka]]){if(!taxiGraph.has(k))taxiGraph.set(k,{p:(k===ka?a:b).clone(),edges:new Map()});taxiGraph.get(k).edges.set(other,d)}}
+function surface(points,width,y,mat){const verts=[];for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],dir=b.clone().sub(a);if(dir.lengthSq()<.001)continue;const off=new THREE.Vector2(-dir.y,dir.x).setLength(width/2);const corners=[a.clone().add(off),a.clone().sub(off),b.clone().add(off),b.clone().sub(off)];for(const k of [0,2,1,1,2,3])verts.push(corners[k].x,y,corners[k].y)}if(!verts.length)return;const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));geom.computeVertexNormals();scene.add(new THREE.Mesh(geom,mat))}
+function markedLine(points,height,color,dashed){if(points.length<2)return;const geom=new THREE.BufferGeometry().setFromPoints(points.map(p=>new THREE.Vector3(p.x,height,p.y)));const mat=dashed?new THREE.LineDashedMaterial({color,dashSize:28,gapSize:23}):new THREE.LineBasicMaterial({color});const o=new THREE.Line(geom,mat);if(dashed)o.computeLineDistances();scene.add(o)}
+// Terminal-design phase: geographic footprints stay exactly as mapped by OSM.
+// Construction heights, window layouts and materials are illustrative, not surveyed airport measurements.
+const terminalGroup=new THREE.Group();scene.add(terminalGroup);
+const terminalBounds=new THREE.Box3();
+const terminalWallMat=new THREE.MeshStandardMaterial({color:'#b5a999',roughness:.86,metalness:.05,side:THREE.DoubleSide});
+const terminalRoofMat=new THREE.MeshStandardMaterial({color:'#9aabb4',roughness:.58,metalness:.28,side:THREE.DoubleSide});
+const terminalGlassMat=new THREE.MeshPhysicalMaterial({color:'#36718c',metalness:.2,roughness:.20,transparent:true,opacity:.88,side:THREE.DoubleSide,emissive:'#102a36',emissiveIntensity:.15});
+const terminalFrameMat=new THREE.MeshStandardMaterial({color:'#263e49',roughness:.52,metalness:.62,side:THREE.DoubleSide});
+const terminalTrimMat=new THREE.LineBasicMaterial({color:'#dce8eb',transparent:true,opacity:.82});
+function addFacadeQuad(verts,a,b,low,high,offset){
+ const x1=a.x+offset.x,z1=a.y+offset.y,x2=b.x+offset.x,z2=b.y+offset.y;
+ verts.push(x1,low,z1, x2,low,z2, x1,high,z1,
+            x1,high,z1, x2,low,z2, x2,high,z2);
+}
+function bufferedFacade(vertices,material){
+ if(!vertices.length)return;
+ const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geom.computeVertexNormals();
+ const mesh=new THREE.Mesh(geom,material);mesh.castShadow=false;mesh.receiveShadow=true;terminalGroup.add(mesh);
+}
+function buildTerminal(points,tags={}){
+ if(points.length<3)return;
+ // Avoid the last duplicate point when OSM closed ways repeat their first vertex.
+ const ring=points.slice();if(ring.length>3&&ring[0].distanceTo(ring.at(-1))<.5)ring.pop();
+ if(ring.length<3)return;
+ const rawHeight=Number.parseFloat(tags.height);
+ const levels=Number.parseFloat(tags['building:levels']);
+ const height=Number.isFinite(rawHeight)&&rawHeight>=5&&rawHeight<=65?rawHeight:
+   Number.isFinite(levels)&&levels>0&&levels<=15?levels*3.7:24;
+ const shape=new THREE.Shape(ring.map(p=>new THREE.Vector2(p.x,-p.y)));
+ const bodyGeom=new THREE.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false,curveSegments:1});
+ const body=new THREE.Mesh(bodyGeom,[terminalRoofMat,terminalWallMat]);
+ body.rotation.x=-Math.PI/2;body.position.y=.75;body.castShadow=true;body.receiveShadow=true;
+ terminalGroup.add(body);
+ const glassVerts=[],frameVerts=[],roofEdges=[];
+ let area=0;
+ for(let i=0;i<ring.length;i++){
+  const a=ring[i],b=ring[(i+1)%ring.length];area+=a.x*b.y-b.x*a.y;
+ }
+ const windowBottom=3.7,windowTop=Math.max(5,height-2.5);
+ for(let i=0;i<ring.length;i++){
+  const a=ring[i],b=ring[(i+1)%ring.length];const v=b.clone().sub(a),length=v.length();
+  if(length<3)continue;
+  const outward=area>=0?new THREE.Vector2(v.y,-v.x).normalize():new THREE.Vector2(-v.y,v.x).normalize();
+  const glassOffset=outward.clone().multiplyScalar(.24);
+  const trimOffset=outward.clone().multiplyScalar(.33);
+  // A continuous curtain-wall band, then vertical mullions at approximately 5 m.
+  const glassA=a.clone().lerp(b,.02),glassB=b.clone().lerp(a,.02);
+  if(windowTop-windowBottom>=2)addFacadeQuad(glassVerts,glassA,glassB,windowBottom,windowTop,glassOffset);
+  const segments=Math.max(1,Math.min(120,Math.ceil(length/5)));
+  for(let j=0;j<=segments;j++){
+   const p=a.clone().lerp(b,j/segments),q=p.clone().add(v.clone().normalize().multiplyScalar(.16));
+   addFacadeQuad(frameVerts,p,q,windowBottom-.15,windowTop+.15,trimOffset);
+  }
+  // Horizontal window bars / lower sill give scale without inventing extra buildings.
+  for(const y of [windowBottom,Math.min(windowTop,windowBottom+6),windowTop]){
+   if(y>windowTop+.01)continue;
+   const p=a.clone(),q=b.clone();
+   // Draw narrow horizontal bar using a 15 cm vertical band.
+   addFacadeQuad(frameVerts,p,q,y-.075,y+.075,trimOffset);
+  }
+  roofEdges.push(a.x,height+.86,a.y,b.x,height+.86,b.y);
+ }
+ bufferedFacade(glassVerts,terminalGlassMat);
+ bufferedFacade(frameVerts,terminalFrameMat);
+ if(roofEdges.length){const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.Float32BufferAttribute(roofEdges,3));terminalGroup.add(new THREE.LineSegments(rg,terminalTrimMat))}
+ // Accurate footprint bounds, independently focusable for visual inspection.
+ for(const p of ring){terminalBounds.expandByPoint(new THREE.Vector3(p.x,.75,p.y));terminalBounds.expandByPoint(new THREE.Vector3(p.x,height+.75,p.y))}
+}
+function polygon(points,kind,tags={}){
+ if(points.length<3)return;
+ if(kind==='terminal'){buildTerminal(points,tags);return}
+ const shape=new THREE.Shape(points.map(p=>new THREE.Vector2(p.x,-p.y)));
+ const obj=new THREE.Mesh(new THREE.ShapeGeometry(shape),mats[kind]);
+ obj.rotation.x=-Math.PI/2;obj.position.y=.7;obj.receiveShadow=true;scene.add(obj);
+}
+// Designed for a full-airport scene: one click frames the actual terminal footprints.
+$('focusTerminal').onclick=()=>{
+ if(terminalBounds.isEmpty())return;
+ if(free.isLocked)free.unlock();cameraMode='orbit';orbit.enabled=true;follow=false;syncFollowButton();syncCameraButtons();
+ const center=terminalBounds.getCenter(new THREE.Vector3());
+ const size=terminalBounds.getSize(new THREE.Vector3());
+ const extent=Math.max(size.x,size.z,400);
+ camera.position.set(center.x+extent*.85,center.y+extent*.7,center.z+extent*1.05);
+ orbit.target.copy(center);orbit.update();
+};
+function addStand(p,heading=null){
+ // A parking_position marks a nosewheel stop, not an aircraft-centre point.
+ const ring=new THREE.Mesh(new THREE.RingGeometry(1.5,2.7,16),mats.parking_position);
+ ring.rotation.x=-Math.PI/2;ring.position.set(p.x,2.35,p.y);scene.add(ring);
+ if(heading){const from=p.clone().addScaledVector(heading,-13);
+   markedLine([from,p],2.35,0xf2d264,false)}
+} 
+function runwayFromWay(points){if(points.length<2)return null;let max=0,a=null,b=null;for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++){const d=points[i].distanceToSquared(points[j]);if(d>max){max=d;a=points[i];b=points[j]}}if(max<250000)return null;return{a:a.clone(),b:b.clone(),length:Math.sqrt(max),center:a.clone().add(b).multiplyScalar(.5)}}
+function deduplicateRunways(){rawRunways.sort((a,b)=>b.length-a.length);const chosen=[];for(const r of rawRunways){const duplicate=chosen.some(x=>x.center.distanceTo(r.center)<380);if(!duplicate)chosen.push(r)}runways=chosen.slice(0,2);if(!runways.length)throw Error('No usable runway geometry found')}
+function nearestGraphNode(p){let best=null,d=Infinity;for(const [k,n] of taxiGraph){const nd=n.p.distanceToSquared(p);if(nd<d){d=nd;best=k}}return best}
+// OSM parking_position ways end at the nosewheel stop; their final segment
+// indicates where the aircraft nose points. Nodes have no direction, so
+// we infer from a nearby terminal or taxiway and mark that as approximate.
+function distanceToSegment(point,a,b){const ab=b.clone().sub(a),t=Math.max(0,Math.min(1,point.clone().sub(a).dot(ab)/Math.max(1e-8,ab.lengthSq())));return{point:a.clone().addScaledVector(ab,t),distance:point.distanceTo(a.clone().addScaledVector(ab,t))}}
+function nearestTerminalEdge(p){let best={distance:Infinity,point:null};for(const poly of terminalPolygons){for(let i=1;i<poly.length;i++){const q=distanceToSegment(p,poly[i-1],poly[i]);if(q.distance<best.distance)best=q}}return best}
+function insidePolygon(p,poly){let inside=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a.y>p.y)!=(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside}return inside}
+function distanceToTerminal(p){let d=Infinity;for(const poly of terminalPolygons){if(insidePolygon(p,poly))return 0;for(let i=1;i<poly.length;i++)d=Math.min(d,distanceToSegment(p,poly[i-1],poly[i]).distance)}return d}
+function inferNodeHeading(p){const near=nearestTerminalEdge(p);if(near.point&&near.distance<160){const toward=near.point.clone().sub(p);if(toward.lengthSq()>4)return toward.normalize()}const node=nearestGraphNode(p);if(node){const away=p.clone().sub(taxiGraph.get(node).p);if(away.lengthSq()>4)return away.normalize()}return new THREE.Vector2(0,-1)}
+function parkingHeading(stand){return new THREE.Vector3(stand.heading.x,0,stand.heading.y)}
+function resolveStand(raw){
+ const heading=(raw.heading&&raw.heading.lengthSq()>0.1?raw.heading.clone():inferNodeHeading(raw.stop)).normalize();
+ // Geometry nosewheel is about 14 m in front of this model's centre.
+ // Retreat farther when necessary so the fuselage or wings cannot enter a mapped terminal.
+ let centre=null;
+ for(let setback=17;setback<=67;setback+=5){
+   const p=raw.stop.clone().addScaledVector(heading,-setback);
+   const side=new THREE.Vector2(-heading.y,heading.x);
+   const footprint=[p,p.clone().addScaledVector(heading,24),p.clone().addScaledVector(heading,-25),
+      p.clone().addScaledVector(side,21),p.clone().addScaledVector(side,-21)];
+   if(footprint.every(q=>distanceToTerminal(q)>=6)){centre=p;break}
+ }
+ if(!centre)return null;
+ const nearby=nearestGraphNode(centre);
+ if(!nearby||taxiGraph.get(nearby).p.distanceTo(centre)>210)return null;
+ return {point:centre,heading,stop:raw.stop,ref:raw.ref||'',inferred:!raw.heading};
+}
+
+function runwayForFlight(direction){if(runways.length<2)return runways[0];const northSouth=runways.slice().sort((a,b)=>a.center.y-b.center.y);return String(direction).toLowerCase()==='arrival'?northSouth[0]:northSouth[northSouth.length-1]}
+
+// A* over mapped taxiway centerlines. Stand/runway links are short illustrative connectors.
+function taxiPath(start,end){if(!taxiGraph.size)return [start.clone(),end.clone()];const from=nearestGraphNode(start),to=nearestGraphNode(end);if(!from||!to)return[start.clone(),end.clone()];const prev=new Map(),cost=new Map([[from,0]]),open=[{k:from,f:0}],closed=new Set();let loops=0;while(open.length&&loops++<25000){open.sort((a,b)=>b.f-a.f);const {k}=open.pop();if(closed.has(k))continue;if(k===to)break;closed.add(k);const cur=taxiGraph.get(k);for(const [n,w] of cur.edges){const next=(cost.get(k)??Infinity)+w;if(next<(cost.get(n)??Infinity)){cost.set(n,next);prev.set(n,k);open.push({k:n,f:next+taxiGraph.get(n).p.distanceTo(taxiGraph.get(to).p)})}}}if(from!==to&&!prev.has(to))return[start.clone(),end.clone()];const path=[];let k=to;path.push(taxiGraph.get(k).p.clone());while(k!==from){k=prev.get(k);if(!k)break;path.push(taxiGraph.get(k).p.clone())}path.reverse();return[start.clone(),...path,end.clone()]}
+const v=(p,y=1.6)=>new THREE.Vector3(p.x,y,p.y);
+function stage(name,duration,path,opts={}){return {name,duration,path,airborne:!!opts.airborne,speed0:opts.speed0??0,speed1:opts.speed1??opts.speed0??0,curve:!!opts.curve,pitch:opts.pitch??0,heading:opts.heading??null}}
+function interpolatePath(points,t,curved=false){if(points.length===1)return{position:points[0].clone(),direction:new THREE.Vector3(0,0,-1)};if(curved&&points.length>=3){const c=new THREE.CatmullRomCurve3(points,false,'centripetal',.15);return{position:c.getPointAt(t),direction:c.getTangentAt(Math.max(.001,Math.min(.999,t))).normalize()}}const lengths=[];let length=0;for(let i=1;i<points.length;i++){const d=points[i].distanceTo(points[i-1]);lengths.push(d);length+=d}if(length<.0001)return{position:points[0].clone(),direction:new THREE.Vector3(0,0,-1)};let target=t*length;for(let i=0;i<lengths.length;i++){const l=lengths[i];if(target<=l||i===lengths.length-1){const a=points[i],b=points[i+1];return{position:a.clone().lerp(b,Math.max(0,Math.min(1,target/Math.max(l,.000001)))),direction:b.clone().sub(a).normalize()}}target-=l}return{position:points.at(-1).clone(),direction:new THREE.Vector3(0,0,-1)}}
+// Stylised airline liveries: visual approximations, not licensed airline models.
+// Operator codes originate from EUROCONTROL (or are explicitly labelled DEMO in fallback mode).
+const airlineStyles={
+ DLH:{name:'Lufthansa',body:'#f8f9fc',main:'#172c5a',accent:'#f9c22e',tail:'#13295c',mark:'LH'},
+ EWG:{name:'Eurowings',body:'#f8fafc',main:'#42217d',accent:'#e63792',tail:'#512a8d',mark:'EW'},
+ RYR:{name:'Ryanair',body:'#f5f8ff',main:'#183482',accent:'#ffd72e',tail:'#15307a',mark:'RY'},
+ EZY:{name:'easyJet',body:'#fdfefe',main:'#f26a21',accent:'#f26a21',tail:'#f26a21',mark:'easyJet'},
+ EJU:{name:'easyJet Europe',body:'#ffffff',main:'#f26a21',accent:'#f26a21',tail:'#f26a21',mark:'easyJet'},
+ EZS:{name:'easyJet Switzerland',body:'#ffffff',main:'#f26a21',accent:'#f26a21',tail:'#f26a21',mark:'easyJet'},
+ KLM:{name:'KLM',body:'#d8edf5',main:'#1798cb',accent:'#ffffff',tail:'#138abd',mark:'KLM'},
+ AFR:{name:'Air France',body:'#ffffff',main:'#152e66',accent:'#df2938',tail:'#f8f9ff',mark:'AF'},
+ BAW:{name:'British Airways',body:'#ffffff',main:'#1d3161',accent:'#e72e43',tail:'#203f8f',mark:'BA'},
+ THY:{name:'Turkish Airlines',body:'#ffffff',main:'#d22436',accent:'#e23240',tail:'#c91f32',mark:'TK'},
+ SWR:{name:'SWISS',body:'#ffffff',main:'#c11e32',accent:'#e14248',tail:'#cb1c31',mark:'SWISS'},
+ AUA:{name:'Austrian Airlines',body:'#ffffff',main:'#d31c37',accent:'#e9344d',tail:'#cc1832',mark:'OS'},
+ CFG:{name:'Condor',body:'#f8f7ef',main:'#48a066',accent:'#e4cc58',tail:'#459f71',mark:'DE'},
+ WZZ:{name:'Wizz Air',body:'#ffffff',main:'#ad1c83',accent:'#f049a6',tail:'#c32995',mark:'WIZZ'},
+ WMT:{name:'Wizz Air Malta',body:'#ffffff',main:'#b0278e',accent:'#f049a6',tail:'#ad1c83',mark:'WIZZ'},
+ WUK:{name:'Wizz Air UK',body:'#ffffff',main:'#b0278e',accent:'#f049a6',tail:'#ad1c83',mark:'WIZZ'},
+ LOT:{name:'LOT Polish Airlines',body:'#ffffff',main:'#293d6e',accent:'#3762a9',tail:'#294b86',mark:'LOT'},
+ VLG:{name:'Vueling',body:'#fcfcf8',main:'#343434',accent:'#ffcb22',tail:'#ffc919',mark:'VLG'},
+ IBE:{name:'Iberia',body:'#ffffff',main:'#c62535',accent:'#f1b522',tail:'#bf2131',mark:'IB'},
+ SAS:{name:'SAS',body:'#f6f7f9',main:'#163a82',accent:'#2a56ae',tail:'#183779',mark:'SAS'},
+ FIN:{name:'Finnair',body:'#fafbfe',main:'#1b3267',accent:'#2b72b5',tail:'#1b3267',mark:'FIN'},
+ TAP:{name:'TAP Air Portugal',body:'#ffffff',main:'#177e42',accent:'#e7353b',tail:'#19803d',mark:'TAP'},
+ QTR:{name:'Qatar Airways',body:'#f4f5f6',main:'#7c244b',accent:'#ad5981',tail:'#7a224b',mark:'QR'},
+ AEE:{name:'Aegean Airlines',body:'#f8fafc',main:'#182e71',accent:'#5087ba',tail:'#142b6d',mark:'A3'},
+ TRA:{name:'Transavia',body:'#ffffff',main:'#50b848',accent:'#7fd96d',tail:'#4caf50',mark:'HV'},
+ TVF:{name:'Transavia France',body:'#ffffff',main:'#51b74d',accent:'#7fd96d',tail:'#4caf50',mark:'TO'},
+ PGT:{name:'Pegasus Airlines',body:'#ffffff',main:'#f2c11f',accent:'#dc1c2e',tail:'#f2c11f',mark:'PC'},
+ UAE:{name:'Emirates',body:'#ffffff',main:'#bd2736',accent:'#e2c16c',tail:'#c52233',mark:'EK'},
+ AAL:{name:'American Airlines',body:'#eaf0f4',main:'#c52336',accent:'#2e5685',tail:'#2c5184',mark:'AA'},
+ DAL:{name:'Delta Air Lines',body:'#ffffff',main:'#a81930',accent:'#1e376e',tail:'#1f376e',mark:'DL'},
+ UAL:{name:'United Airlines',body:'#f7fafc',main:'#185da8',accent:'#3997df',tail:'#1b5da0',mark:'UA'},
+ SIA:{name:'Singapore Airlines',body:'#fffef9',main:'#21385e',accent:'#dfb654',tail:'#243a61',mark:'SQ'},
+ RAM:{name:'Royal Air Maroc',body:'#ffffff',main:'#ae203d',accent:'#b7203f',tail:'#ae203d',mark:'AT'}
+};
+const genericLivery={name:'Operator not identified',body:'#eaf0f4',main:'#258cad',accent:'#73d6e1',tail:'#1e7497',mark:'AI'};
+function airlineFor(d){
+ const code=String(d.operator||'').trim().toUpperCase();
+ const prefix=String(d.callsign||'').trim().toUpperCase().slice(0,3);
+ const known=airlineStyles[code]||airlineStyles[prefix];
+ if(known)return {...known,code:code||prefix};
+ return {...genericLivery,code:code||'UNK',name:code?`ICAO operator: ${code}`:'Operator not identified',mark:code||'AI'};
+}
+// Open-source aircraft assets: amvlab/aircraft-models, CC BY 4.0.
+// https://github.com/amvlab/aircraft-models
+// The assets remain logo-free; flight labels reflect historical metadata where available.
+// Models are loaded from local cache first, then from jsDelivr, then from existing local GLBs.
+const aircraftAssetBase='https://cdn.jsdelivr.net/gh/amvlab/aircraft-models@main/models/';
+const aircraftTypes={
+ A320:{file:'A320_nologo.glb',size:37.6},
+ A350:{file:'A350_nologo.glb',size:66.8},
+ A380:{file:'A380_nologo.glb',size:79.8},
+ B737:{file:'B737_nologo.glb',size:39.5},
+ B787:{file:'B787_nologo.glb',size:60.1}
+};
+const assetCode={DLH:'lufthansa',RYR:'ryanair',EZY:'easyjet',EJU:'easyjet',EZS:'easyjet',EWG:'eurowings',THY:'turkish',KLM:'klm'};
+const loadedModels=new Map(),gltfLoader=new GLTFLoader();
+let externalCount=0, localFallbackCount=0, noseOffset=0;
+const assetFor=livery=>assetCode[livery.code]||'generic';
+function typeFor(data){
+ const code=String(data.typecode||data.aircraft_type||'').toUpperCase();
+ const model=String(data.model||'').toUpperCase();
+ const key=`${code} ${model}`;
+ if(/\bA38|A380/.test(key))return 'A380';
+ if(/\bA35|A350/.test(key))return 'A350';
+ if(/\bB78|787/.test(key))return 'B787';
+ if(/\bB73|737/.test(key))return 'B737';
+ return 'A320'; // generic narrow-body visualisation if no exact type is available
+}
+function normalizeImported(gltf,kind){
+ // Scale to approximate metres and reposition model so its lowest point is above ground.
+ const source=gltf.scene;
+ source.updateMatrixWorld(true);
+ const bounds=new THREE.Box3().setFromObject(source);
+ if(bounds.isEmpty())throw Error(`Empty ${kind} GLB`);
+ const span=bounds.getSize(new THREE.Vector3());
+ const largest=Math.max(span.x,span.z);
+ if(!Number.isFinite(largest)||largest<=0)throw Error(`Invalid ${kind} GLB dimensions`);
+ source.scale.multiplyScalar(aircraftTypes[kind].size/largest);
+ source.updateMatrixWorld(true);
+ const b=new THREE.Box3().setFromObject(source),centre=b.getCenter(new THREE.Vector3());
+ source.position.x-=centre.x;source.position.z-=centre.z;source.position.y-=b.min.y;
+ source.updateMatrixWorld(true);
+ source.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
+ const wrapper=new THREE.Group();wrapper.add(source);
+ return wrapper;
+}
+async function preloadAircraft(flights){
+ const required=[...new Set(flights.map(typeFor))];
+ const fallbacks=[...new Set(flights.map(d=>assetFor(airlineFor(d))))];
+ const loads=required.map(async kind=>{
+  let lastError=null;
+  for(const url of [`./assets/aircraft/amvlab/${aircraftTypes[kind].file}`,`${aircraftAssetBase}${aircraftTypes[kind].file}`]){
+   try{
+    const gltf=await gltfLoader.loadAsync(url);
+    loadedModels.set(kind,normalizeImported(gltf,kind));externalCount++;return;
+   }catch(error){lastError=error}
+  }
+  console.warn(`Cannot load open-source ${kind}:`,lastError?.message||lastError);
+ });
+ await Promise.all(loads);
+ // Local fallback: these are our existing original GLB aircraft, not an external source.
+ if(externalCount<required.length){
+  await Promise.all(fallbacks.map(async key=>{
+   try{
+    const gltf=await gltfLoader.loadAsync(`./assets/aircraft/${key}.glb`);
+    gltf.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
+    loadedModels.set(`fallback:${key}`,gltf.scene);localFallbackCount++;
+   }catch(error){console.warn('Fallback model missing',key,error)}
+  }));
+ }
+ $('modelStatus').textContent=`${externalCount}/${required.length} external types · ${localFallbackCount} local fallback(s)`;
+}
+function aircraftModel(livery,data){
+ const kind=typeFor(data),base=loadedModels.get(kind);
+ const root=new THREE.Group();
+ if(base){
+  const modelWrapper=base.clone(true);
+  modelWrapper.rotation.y=noseOffset;
+  modelWrapper.userData.externalAircraft=true;
+  root.add(modelWrapper);root.userData.importedModel=modelWrapper;
+  root.userData.visualType=kind;
+ }else{
+  const fallback=loadedModels.get(`fallback:${assetFor(livery)}`)||loadedModels.get('fallback:generic');
+  if(!fallback)throw Error('No 3D aircraft model could be loaded; check network or local assets');
+  root.add(fallback.clone(true));root.userData.visualType='Local fallback';
+ }
+ return root;
+}
+$('nose').onclick=()=>{
+ noseOffset=(noseOffset+Math.PI/2)%(Math.PI*2);
+ for(const plane of planes){if(plane.model.userData.importedModel)plane.model.userData.importedModel.rotation.y=noseOffset}
+ $('nose').textContent=`Nose rotated ${Math.round(noseOffset*180/Math.PI)}° ↻`;
+};
+function callsignLabel(data,livery){
+ const canvas=document.createElement('canvas');canvas.width=768;canvas.height=256;const c=canvas.getContext('2d');
+ c.fillStyle='rgba(3,17,29,.93)';c.beginPath();c.roundRect(7,16,754,219,23);c.fill();
+ c.fillStyle=livery.main;c.fillRect(8,17,18,217);c.strokeStyle=livery.accent;c.lineWidth=5;c.strokeRect(7,16,754,219);
+ c.fillStyle='#f8fcff';c.textAlign='left';c.textBaseline='middle';c.font='bold 72px system-ui,Arial';c.fillText(String(data.callsign||'SIM FLIGHT').slice(0,14),48,93,680);
+ c.fillStyle='#a6cddb';c.font='bold 43px system-ui,Arial';c.fillText(livery.name.slice(0,24),49,179,655);
+ const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+ const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthWrite:false,depthTest:false}));
+ sprite.scale.set(17,5.8,1);sprite.position.set(0,21,0);sprite.renderOrder=999;
+ return sprite;
+}
+const escapeHTML = s=>String(s??'Not specified').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function buildPhases(stand,runway,number){
+  let a=runway.a.clone(),b=runway.b.clone();
+  // All aircraft use the same simulated runway flow instead of facing random directions.
+  // Runway 25 is broadly westbound; runway 07 is the reciprocal eastbound heading.
+  if((activeFlow==='25'&&b.x>a.x)||(activeFlow==='07'&&b.x<a.x))[a,b]=[b,a];
+  const heading=b.clone().sub(a).normalize(),right=new THREE.Vector2(-heading.y,heading.x);
+  const add=(p,along,side=0)=>p.clone().addScaledVector(heading,along).addScaledVector(right,side);
+  const parkedHeading=parkingHeading(stand);
+  const pushback=stand.point.clone().addScaledVector(stand.heading,-38);
+  const parkingPoint=v(stand.point),pushPoint=v(pushback);
+  // Build taxi routes from the mapped OSM taxiway network.
+  const outPath=taxiPath(new THREE.Vector2(pushPoint.x,pushPoint.z),a).map(p=>v(p));
+  const inPath=taxiPath(b,stand.point).map(p=>v(p));
+  const endOut=v(add(b,4500),1380);
+  const airCircuit=[endOut,v(add(b,5200,3200),1560),v(add(a,400,4800),1540),v(add(a,-3300,4000),1200),v(add(a,-5400,1400),880),v(add(a,-5200,0),720)];
+  const approach=[airCircuit.at(-1),v(add(a,-3500),490),v(add(a,-1700),220),v(a,1.7)];
+  return [
+    stage('Parked',18,[parkingPoint],{speed0:0,heading:parkedHeading}),
+    stage('Pushback',5,[parkingPoint,pushPoint],{speed0:5,speed1:9,heading:parkedHeading}),
+    stage('Taxi out',23,[pushPoint,...outPath],{speed0:14,speed1:30}),
+    stage('Line up',4,[v(a)],{speed0:0,heading:new THREE.Vector3(heading.x,0,heading.y)}),
+    stage('Takeoff roll',11,[v(a),v(add(a,runway.length*.42)),v(add(a,runway.length*.73),8),v(b,72)],{airborne:true,speed0:35,speed1:245,pitch:.08}),
+    stage('Climbing',14,[v(b,72),v(add(b,800),240),v(add(b,2200),710),endOut],{airborne:true,speed0:245,speed1:460,pitch:.12}),
+    stage('Flying / circuit',26,airCircuit,{airborne:true,speed0:465,speed1:390,curve:true,pitch:0}),
+    stage('Approach',17,approach,{airborne:true,speed0:300,speed1:205,pitch:-.055}),
+    stage('Landing roll',12,[v(a,1.7),v(add(a,runway.length*.42)),v(b)],{airborne:false,speed0:205,speed1:35,pitch:0}),
+    stage('Taxi in',23,[v(b),...inPath],{speed0:30,speed1:12}),
+    stage('At gate',22,[parkingPoint],{speed0:0,heading:parkedHeading})
+  ];
+}
+function createPlanes(flights){
+ const valid=parking.map(resolveStand).filter(Boolean);
+ // Prefer well-spaced, accessible stands. Keep OSM geometry rather than inventing gates.
+ const available=valid.sort((a,b)=>a.point.x-b.point.x||a.point.y-b.point.y);
+ if(!available.length)throw Error('No collision-free parking stands were found in the OSM extract.');
+ // Prefer actual OSM parking stops near mapped terminal edges for the first few aircraft.
+ // Remote stands are still kept for the remainder of the scene.
+ const gateStands=available.filter(s=>{
+   const near=nearestTerminalEdge(s.stop);
+   return near.point && near.distance>=7 && near.distance<=95 && distanceToTerminal(s.point)>=12;
+ }).sort((a,b)=>(a.inferred?1:0)-(b.inferred?1:0)||nearestTerminalEdge(a.stop).distance-nearestTerminalEdge(b.stop).distance);
+ const count=Math.min(12,flights.length,available.length),picked=[];
+ for(let i=0;i<count;i++){
+  const farEnough=s=>picked.every(other=>other.point.distanceTo(s.point)>=78);
+  const preferred=Math.floor((i+.5)*available.length/count);
+  const stand=(i<Math.min(6,gateStands.length)?gateStands.find(farEnough):null)
+    || (farEnough(available[preferred])?available[preferred]:available.find(farEnough))
+    || available[preferred];
+  picked.push(stand);
+  const data=flights[i],livery=airlineFor(data),runway=runwayForFlight(data.direction);
+  const phases=buildPhases(stand,runway,i),model=aircraftModel(livery,data);
+  const label=callsignLabel(data,livery);label.visible=labelsVisible;model.add(label);
+  model.traverse(child=>{if(child.isMesh)child.userData.aircraft=true});model.userData.aircraftPlane=true;scene.add(model);
+  const plane={model,label,livery,data,phases,phase:0,elapsed:0,holdRemaining:0,alt:0,airspeed:0,airborne:false,stand,runway,number:i};
+  model.userData.plane=plane;planes.push(plane);
+  const arrival=String(data.direction).toLowerCase()==='arrival';
+  const seeds=arrival?[6,7,7,8]:[0,1,2,3,4];
+  plane.phase=seeds[(Math.floor(i/2))%seeds.length];plane.elapsed=phases[plane.phase].duration*((i*.23)%0.7);
+  updatePlane(plane,0);
+ }
+ $('aircraftCount').textContent=planes.length;renderList();if(planes.length)selectPlane(planes[0]);
+}
+function updatePlane(p,dt){if(p.holdRemaining>0){p.holdRemaining=Math.max(0,p.holdRemaining-dt);return}
+ p.elapsed+=dt;let iterations=0;while(p.elapsed>=p.phases[p.phase].duration&&iterations++<30){p.elapsed-=p.phases[p.phase].duration;p.phase=(p.phase+1)%p.phases.length}
+ const s=p.phases[p.phase],t=Math.max(0,Math.min(1,p.elapsed/s.duration));const r=interpolatePath(s.path,t,s.curve);
+ p.model.position.copy(r.position);p.alt=Math.max(0,Math.round(r.position.y-1.6));p.airspeed=Math.round(THREE.MathUtils.lerp(s.speed0,s.speed1,t));p.airborne=p.alt>25;
+ // Plane nose points down local -Z. Match actual motion tangent (+X/+Z) in world coordinates.
+ const dir=(s.heading||r.direction).clone();dir.y=0;if(dir.lengthSq()<.0001)dir.set(0,0,-1);dir.normalize();
+ const targetYaw=Math.atan2(-dir.x,-dir.z);
+ const delta=Math.atan2(Math.sin(targetYaw-p.model.rotation.y),Math.cos(targetYaw-p.model.rotation.y));
+ if(!Number.isFinite(p.model.rotation.y)||dt===0)p.model.rotation.y=targetYaw;
+ else p.model.rotation.y+=delta*Math.min(1,dt*7);
+ p.model.rotation.x=THREE.MathUtils.lerp(p.model.rotation.x,s.pitch,dt===0?1:Math.min(1,dt*3));
+ p.model.rotation.z=THREE.MathUtils.lerp(p.model.rotation.z,p.airborne?THREE.MathUtils.clamp(delta*0.15,-.16,.16):0,dt===0?1:Math.min(1,dt*3));
+}
+function stageName(p){return p.holdRemaining>0?'Ground hold':p.phases[p.phase].name}
+function selectPlane(p){selected=p;for(const plane of planes)plane.model.scale.setScalar(1);$('focus').disabled=false;$('follow').disabled=false;updateDetail();renderList();}
+function renderList(){const host=$('flights');host.replaceChildren();for(const p of planes){const b=document.createElement('button');b.className='flight'+(p===selected?' selected':'');const left=document.createElement('span');const swatch=document.createElement('span');swatch.className='swatch';swatch.style.background=p.livery.main;left.append(swatch,document.createTextNode(p.data.callsign||'SIM'));
+ const airline=document.createElement('small');airline.className='airline-name';airline.textContent=p.livery.name;
+ const route=document.createElement('small');route.textContent=`${p.data.origin_icao||'???'} → ${p.data.destination_icao||'???'}`;
+ left.append(airline,route);const state=document.createElement('span');state.className='stage';state.textContent=stageName(p);b.append(left,state);b.onclick=()=>{selectPlane(p);focusOn(p)};host.append(b)}}
+function updateDetail(){if(!selected)return;const p=selected,d=p.data;const row=(k,value)=>`<div class="row"><span>${k}</span><b>${escapeHTML(value)}</b></div>`;
+$('detail').innerHTML=`<div class="detail-title">${escapeHTML(d.callsign||'Demo flight')}</div><span class="badge">${escapeHTML(d.direction||'Demo')}</span>`+
+row('Airline / operator',p.livery.name)+row('ICAO operator',p.livery.code)+row('OSM stand',p.stand.ref||'Reference unavailable')+row('Jet bridge',p.jetBridge?(p.jetBridge.progress>.93?'Connected':p.jetBridge.progress>.05?'Moving':'Retracted'):'Remote stand / not mapped')+row('Flight',`${d.origin_icao||'EDDB'} → ${d.destination_icao||'EDDB'}`)+row('Phase',p.holdRemaining>0?`Ground hold (${Math.ceil(p.holdRemaining)}s)`:(stageName(p)==='Pushback'?'Pushback (reversing at stand)':stageName(p)))+row('Altitude (AGL)',`${p.alt.toLocaleString()} m`)+row('Simulated speed',`${p.airspeed} km/h`)+row('Aircraft',d.model||d.typecode||'Generic jet')+row('Registration',d.registration||'Not available')+row('Operator',d.operator||'Not available')+row('First observed',d.first_seen||'Not available')+row('Last observed',d.last_seen||'Not available')+`<p class="tiny">Movement is simulated. Open-source GLB aircraft are blank/logo-free; the airline label is based on the flight record and is not an official livery. Models may be an approximate aircraft type.</p>`;
+$('hold').disabled=p.airborne;}
+function focusOn(p){if(free.isLocked)free.unlock();cameraMode='orbit';orbit.enabled=true;syncCameraButtons();const loc=p.model.position;orbit.target.copy(loc);camera.position.copy(loc).add(new THREE.Vector3(160,140,220));orbit.update()}
+function followPlane(){if(!follow||!selected||free.isLocked)return;const target=selected.model.position;const previous=orbit.target.clone();const move=target.clone().sub(previous);camera.position.add(move);orbit.target.copy(target);orbit.update()}
+const raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2();renderer.domElement.addEventListener('click',e=>{if(free.isLocked)return;const rect=renderer.domElement.getBoundingClientRect();mouse.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);raycaster.setFromCamera(mouse,camera);const hits=raycaster.intersectObjects(planes.map(p=>p.model),true);if(hits.length){let obj=hits[0].object;while(obj&&!obj.userData.plane)obj=obj.parent;if(obj?.userData.plane){selectPlane(obj.userData.plane);focusOn(obj.userData.plane)}}});
+const keys=new Set();addEventListener('keydown',e=>{keys.add(e.code);if(['Space','ArrowUp','ArrowDown'].includes(e.code)&&free.isLocked)e.preventDefault()});addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
+async function loadAirport(){const res=await fetch('../data/raw/osm/ber_airport.json');if(!res.ok)throw Error(`Airport map missing (HTTP ${res.status})`);const data=await res.json();if(!Array.isArray(data.elements))throw Error('Invalid OSM JSON: no elements array');const mapPoints=[];
+ // Terminal footprints first, so stands can be validated against buildings.
+ for(const e of data.elements){const tags=e.tags||{},kind=tags.aeroway||(tags.building==='terminal'?'terminal':null);
+   if(kind==='terminal'&&e.geometry?.length>=3)terminalPolygons.push(e.geometry.map(project))}
+ for(const e of data.elements){const tags=e.tags||{},kind=tags.aeroway||(tags.building==='terminal'?'terminal':null);if(!mats[kind])continue;
+  if(e.type==='node'&&typeof e.lat==='number'&&kind==='parking_position'){
+    const p=project(e);parking.push({stop:p,heading:null,ref:tags.ref});addStand(p);continue}
+  if(!e.geometry?.length)continue;const points=e.geometry.map(project);mapPoints.push(...points);
+  if(kind==='apron'||kind==='terminal')polygon(points,kind,tags);
+  else if(kind==='parking_position'){
+    // IMPORTANT: Last vertex of an OSM parking way is the nosewheel stopping point.
+    const p=points.at(-1);let heading=null;
+    for(let i=points.length-2;i>=0;i--){const dir=p.clone().sub(points[i]);if(dir.lengthSq()>4){heading=dir.normalize();break}}
+    parking.push({stop:p,heading,ref:tags.ref});addStand(p,heading);
+  }
+  else if(kind==='taxiway'){surface(points,Math.max(6,Number.parseFloat(tags.width)||18),1,mats.taxiway);markedLine(points,1.15,0xc5a446,false);for(let i=1;i<points.length;i++)addEdge(points[i-1],points[i])}
+  else if(kind==='runway'){surface(points,Math.max(28,Number.parseFloat(tags.width)||45),1.5,mats.runway);markedLine(points,1.7,0xf6f6ef,true);const line=runwayFromWay(points);if(line)rawRunways.push(line)}
+ }
+deduplicateRunways();$('features').textContent=data.elements.length.toLocaleString();
+// Centre the starting view on the actual mapped airport, not an invented origin.
+if(mapPoints.length){let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;for(const p of mapPoints){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y)}const center=new THREE.Vector3((minX+maxX)/2,0,(minY+maxY)/2),extent=Math.max(maxX-minX,maxY-minY,1700);resetView.target.copy(center);resetView.position.copy(center).add(new THREE.Vector3(extent*.20,extent*.43,extent*.61));resetCamera()}
+return data.elements.length}
+async function loadFlights(){try{const res=await fetch('../data/processed/gold/ber_simulation_flights.json');if(!res.ok)throw Error(`HTTP ${res.status}`);const data=await res.json();if(!Array.isArray(data.flights)||!data.flights.length)throw Error('No exported flight records');const synthetic=String(data.source||'').toLowerCase().includes('synthetic');$('flightSource').textContent=synthetic?'SYNTHETIC DEMO':`EUROCONTROL · ${data.data_date||'Jan 2025'}`;if(synthetic)document.querySelector('.brand p').textContent='SYNTHETIC AIRPORT & FLIGHTS · 3D model validation (not real airport data)';return data.flights}catch(err){$('flightSource').textContent='Demo-only (export missing)';console.warn('EUROCONTROL flight sample not found; using labelled demo flights.',err);return Array.from({length:8},(_,i)=>{const demo=['RYR','EJU','DLH','EWG','KLM','THY','WZZ','SWR'][i];return {callsign:`${demo}DEMO${i+1}`,origin_icao:i%2?'EDDF':'EDDB',destination_icao:i%2?'EDDB':'EDDM',direction:i%2?'Arrival':'Departure',model:'Generic narrowbody (demo)',registration:null,operator:demo,first_seen:null,last_seen:null}})}}
+
+// CC0 models from 3DAssets.dev. Airport geography and stand positions still
+// come exclusively from the supplied real airport OpenStreetMap geometry.
+const groundAssetTypes=['pushback_tug','baggage_tug','belt_loader','apron_bus','passenger_stairs','floodlight_mast','taxiway_sign'];
+const groundAssetCDN={jet_bridge:26073,pushback_tug:26063,baggage_tug:26062,belt_loader:26064,apron_bus:26074,passenger_stairs:26071,floodlight_mast:26082,taxiway_sign:26079};
+const groundAssetCache=new Map(),groundAssetGroups=[];
+let groundAssetsVisible=true;
+$('groundAssets').onclick=()=>{
+  groundAssetsVisible=!groundAssetsVisible;
+  for(const group of groundAssetGroups)group.visible=groundAssetsVisible;
+  $('groundAssets').textContent=`Ground assets: ${groundAssetsVisible?'On':'Off'}`;
+  $('groundAssets').classList.toggle('active',groundAssetsVisible);
+};
+async function loadGroundAssetModels(){
+  const assets=await Promise.all(groundAssetTypes.map(async name=>{
+    const local=`./assets/airport/ground/${name}.glb`;
+    const cdn=`https://cdn.3dassets.dev/assets/${groundAssetCDN[name]}/v1/model.glb`;
+    for(const url of [local,cdn]){
+      try{
+        const data=await gltfLoader.loadAsync(url);
+        return [name,data.scene];
+      }catch(err){
+        console.warn(`Ground model ${name} unavailable at ${url}:`,err.message);
+      }
+    }
+    return [name,null];
+  }));
+  for(const [name,model] of assets)if(model)groundAssetCache.set(name,model);
+  $('groundAssetStatus').textContent=`${groundAssetCache.size}/${groundAssetTypes.length} ready-made GLBs`;
+}
+function addGroundAsset(name,x,z,heading=null){
+  const model=groundAssetCache.get(name);
+  if(!model)return null;
+  const pivot=new THREE.Group(),copy=model.clone(true);
+  // Keep the model's original physical size in metres, but recenter its origin.
+  const bounds=new THREE.Box3().setFromObject(copy);
+  if(bounds.isEmpty())return null;
+  const centre=bounds.getCenter(new THREE.Vector3());
+  copy.position.set(-centre.x,-bounds.min.y,-centre.z);
+  pivot.add(copy);
+  pivot.position.set(x,1.1,z);
+  if(heading&&heading.lengthSq()>.001)pivot.rotation.y=Math.atan2(heading.x,heading.y);
+  pivot.visible=groundAssetsVisible;
+  pivot.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
+  scene.add(pivot);groundAssetGroups.push(pivot);
+  return pivot;
+}
+function addGroundServices(){
+  if(!groundAssetCache.size)return 0;
+  // Boarding bridges are now animated, flight-linked 3D objects below.
+  // Don't place additional static jet_bridge GLBs at arbitrary terminal points.
+  // Put service vehicles by valid stands, spaced apart; never invent taxiways.
+  const candidate=parking.map(resolveStand).filter(Boolean)
+    .filter(s=>distanceToTerminal(s.point)>24)
+    .sort((a,b)=>a.point.x-b.point.x);
+  let count=0;
+  const vehicleNames=['pushback_tug','baggage_tug','belt_loader','passenger_stairs','apron_bus'];
+  const vehiclePoints=[];
+  for(const stand of candidate){
+    if(count>=15)break;
+    if(vehiclePoints.some(p=>p.distanceTo(stand.point)<105))continue;
+    const side=new THREE.Vector2(-stand.heading.y,stand.heading.x);
+    const pos=stand.point.clone().addScaledVector(side,31).addScaledVector(stand.heading,-12);
+    if(distanceToTerminal(pos)<9)continue;
+    const type=vehicleNames[count%vehicleNames.length];
+    if(addGroundAsset(type,pos.x,pos.y,stand.heading)){
+      vehiclePoints.push(stand.point);count++;
+    }
+  }
+  // Floodlights placed just OUTSIDE mapped terminal walls; this is decorative.
+  let lights=0;
+  for(const polygon of terminalPolygons){
+    if(lights>=16)break;
+    for(let i=1;i<polygon.length&&lights<16;i++){
+      const a=polygon[i-1],b=polygon[i],len=a.distanceTo(b);
+      if(len<65)continue;
+      const mid=a.clone().add(b).multiplyScalar(.5);
+      const outward=new THREE.Vector2(-(b.y-a.y),b.x-a.x).normalize();
+      const optionA=mid.clone().addScaledVector(outward,20);
+      const optionB=mid.clone().addScaledVector(outward,-20);
+      const pos=distanceToTerminal(optionA)>distanceToTerminal(optionB)?optionA:optionB;
+      if(distanceToTerminal(pos)>10&&addGroundAsset('floodlight_mast',pos.x,pos.y))lights++;
+    }
+  }
+  // Place small taxiway guidance signs alongside real mapped junctions.
+  // Signs are illustrative; lettering/placement are not surveyed airport signage.
+  let signs=0;
+  const signPositions=[];
+  for(const entry of taxiGraph.values()){
+    if(signs>=12)break;
+    if(entry.edges.size<3)continue;
+    const node=entry.p;
+    if(distanceToTerminal(node)<15)continue;
+    if(signPositions.some(s=>s.distanceTo(node)<230))continue;
+    const neighbour=taxiGraph.get([...entry.edges.keys()][0]);
+    if(!neighbour)continue;
+    const direction=neighbour.p.clone().sub(node).normalize();
+    const side=new THREE.Vector2(-direction.y,direction.x);
+    const signPos=node.clone().addScaledVector(side,15);
+    if(distanceToTerminal(signPos)<8)continue;
+    if(addGroundAsset('taxiway_sign',signPos.x,signPos.y, direction)){
+      signPositions.push(node);signs++;
+    }
+  }
+  return groundAssetGroups.length;
+}
+
+
+// PART 2 - Animated passenger boarding bridges.
+// Anchors are chosen from real OSM terminal edges and stand points.
+// The telescoping structures and door positions are approximate visual simulations,
+// NOT surveyed jetbridge geometry or certified gate allocations.
+const jetBridges=[];
+let jetBridgesVisible=true;
+$('jetbridges').onclick=()=>{
+ jetBridgesVisible=!jetBridgesVisible;
+ for(const b of jetBridges)b.group.visible=jetBridgesVisible;
+ $('jetbridges').textContent=`Jet bridges: ${jetBridgesVisible?'On':'Off'}`;
+ $('jetbridges').classList.toggle('active',jetBridgesVisible);
+};
+const bridgeMetal=new THREE.MeshStandardMaterial({color:'#a6b7c2',roughness:.48,metalness:.63});
+const bridgeRoof=new THREE.MeshStandardMaterial({color:'#dbe5e9',roughness:.62,metalness:.25});
+const bridgeGlass=new THREE.MeshPhysicalMaterial({color:'#4d879d',roughness:.19,metalness:.14,transparent:true,opacity:.74,side:THREE.DoubleSide});
+const bridgeDark=new THREE.MeshStandardMaterial({color:'#243e50',roughness:.63,metalness:.34});
+const bridgeTyre=new THREE.MeshStandardMaterial({color:'#252c34',roughness:.95});
+function bridgeBox(parent,w,h,l,x,y,z,mat){
+ const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,l),mat);
+ o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;
+}
+function buildGateBridge(p){
+ const stand=p.stand, h=stand.heading.clone().normalize();
+ const side=new THREE.Vector2(h.y,-h.x); // aircraft left side in (X,Z) coordinates
+ // Approximate forward-left passenger door for a 37 m narrow-body airliner.
+ const door=stand.point.clone().addScaledVector(h,10.5).addScaledVector(side,3.1);
+ if(distanceToTerminal(door)<3.5)return null;
+ const edge=nearestTerminalEdge(door);
+ if(!edge.point || edge.distance<8 || edge.distance>95)return null;
+ const vec=door.clone().sub(edge.point);
+ if(vec.lengthSq()<40)return null;
+ const dir=vec.clone().normalize();
+ const anchor=edge.point.clone().addScaledVector(dir,0.7);
+ const distance=anchor.distanceTo(door);
+ // Reject impossible spans to avoid stray bridges crossing much of the apron.
+ if(distance<7 || distance>95)return null;
+ const startLength=Math.min(9,Math.max(3.6,distance*.32));
+ const group=new THREE.Group();
+ group.position.set(anchor.x,0.7,anchor.y);
+ // Local +Z points from terminal towards the parked aircraft door.
+ group.rotation.y=Math.atan2(dir.x,dir.y);
+ scene.add(group);
+ // Terminal-side glass vestibule and fixed corridor.
+ bridgeBox(group,4.6,3.6,4.4,0,5.1,1.5,bridgeMetal);
+ bridgeBox(group,4.25,2.45,4.45,0,5.35,1.55,bridgeGlass);
+ bridgeBox(group,4.7,.18,4.65,0,7.00,1.5,bridgeRoof);
+ bridgeBox(group,4.7,.22,4.65,0,3.83,1.5,bridgeDark);
+ for(const x of [-2.13,2.13])for(const z of [0,2.2,4.4])bridgeBox(group,.12,2.9,.16,x,5.35,z,bridgeMetal);
+ // Telescoping enclosure; only the extension, wheel bogie and door cabin move.
+ const moving=new THREE.Group();group.add(moving);
+ const roof=bridgeBox(moving,3.75,.2,1,0,6.88,0,bridgeRoof);
+ const floor=bridgeBox(moving,3.55,.20,1,0,3.84,0,bridgeDark);
+ const left=bridgeBox(moving,.16,2.8,1,-1.86,5.34,0,bridgeMetal);
+ const right=bridgeBox(moving,.16,2.8,1,1.86,5.34,0,bridgeMetal);
+ const glassL=bridgeBox(moving,.04,2.4,1,-1.84,5.34,0,bridgeGlass);
+ const glassR=bridgeBox(moving,.04,2.4,1,1.84,5.34,0,bridgeGlass);
+ const cabin=new THREE.Group();group.add(cabin);
+ bridgeBox(cabin,4.1,3,3.1,0,5.35,0,bridgeMetal);
+ bridgeBox(cabin,4.15,2.52,3.17,0,5.46,0,bridgeGlass);
+ bridgeBox(cabin,4.3,.23,3.25,0,7.05,0,bridgeRoof);
+ bridgeBox(cabin,4.35,.2,3.25,0,3.85,0,bridgeDark);
+ // Simulated terminal/aircraft door adapter.
+ bridgeBox(cabin,3.15,2.6,.2,0,5.28,1.62,bridgeDark);
+ // Bogie and support wheels stay beneath moving cabin.
+ for(const x of [-1.45,1.45]){
+   bridgeBox(cabin,.27,3.3,.27,x,2.25,-.25,bridgeMetal);
+   const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.58,.58,.3,10),bridgeTyre);
+   wheel.rotation.z=Math.PI/2;wheel.position.set(x,.72,-.35);cabin.add(wheel);
+ }
+ const bridge={group,p,progress:0,door,distance,startLength,cabin,extensionMeshes:[roof,floor,left,right,glassL,glassR]};
+ p.jetBridge=bridge;jetBridges.push(bridge);
+ updateBridgeGeometry(bridge);
+ return bridge;
+}
+function updateBridgeGeometry(bridge){
+ const tip=bridge.startLength+(bridge.distance-bridge.startLength)*bridge.progress;
+ const extLength=Math.max(.2,tip-4.25);
+ const center=4.25+extLength*.5;
+ for(const m of bridge.extensionMeshes){m.scale.z=extLength;m.position.z=center;}
+ bridge.cabin.position.z=tip;
+}
+function createJetbridges(){
+ for(const p of planes)buildGateBridge(p);
+ $('bridgeCount').textContent=`${jetBridges.length} gate stand(s) · animated`;
+}
+function updateJetbridges(dt){
+ if(dt<=0)return;
+ for(const bridge of jetBridges){
+   const p=bridge.p,s=p.phases[p.phase],remain=s.duration-p.elapsed;
+   // Boarding starts only while an aircraft is stationary at its assigned stand;
+   // boarding bridge retracts before pushback and while aircraft is in flight.
+   const shouldConnect=(s.name==='Parked' && remain>4.5)
+     ||(s.name==='At gate' && p.elapsed>1.5 && remain>4.5);
+   const target=shouldConnect?1:0;
+   bridge.progress=THREE.MathUtils.damp(bridge.progress,target,1.9,dt);
+   if(Math.abs(bridge.progress-target)<.003)bridge.progress=target;
+   updateBridgeGeometry(bridge);
+ }
+}
+
+async function initialize(){const total=await loadAirport();const flightData=await loadFlights();await preloadAircraft(flightData);createPlanes(flightData);createJetbridges();await loadGroundAssetModels();const gseCount=addGroundServices();$('sceneStatus').textContent=`Airport ready · ${total} mapped features · ${planes.length} GLB aircraft · ${gseCount} ground objects · ${jetBridges.length} animated jet bridges · ${activeFlow} runway flow · flight cycles simulated`}
+initialize().catch(err=>{console.error(err);$('sceneStatus').innerHTML=`<span class="error">${escapeHTML(err.message)}. Open via python -m http.server 8000 from the AeroOps-AI folder.</span>`});
+let prev=performance.now();function animate(now){requestAnimationFrame(animate);const realDt=Math.min(.05,(now-prev)/1000);prev=now;const dt=paused?0:realDt*speed;if(dt){simSeconds+=dt;for(const p of planes)updatePlane(p,dt);updateJetbridges(dt)}
+if(free.isLocked){const step=realDt*(keys.has('ShiftLeft')?1250:350);if(keys.has('KeyW'))free.moveForward(step);if(keys.has('KeyS'))free.moveForward(-step);if(keys.has('KeyD'))free.moveRight(step);if(keys.has('KeyA'))free.moveRight(-step);if(keys.has('KeyE'))camera.position.y+=step;if(keys.has('KeyQ'))camera.position.y-=step;camera.position.y=Math.max(3,camera.position.y)}else{followPlane();orbit.update()}
+if(now-lastPanelAt>240){lastPanelAt=now;$('airborne').textContent=planes.filter(p=>p.airborne).length;$('onGround').textContent=planes.length-planes.filter(p=>p.airborne).length;const mins=Math.floor(simSeconds/60),secs=Math.floor(simSeconds%60);$('simTime').textContent=`${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;updateDetail()}
+if(now-lastListAt>1000){lastListAt=now;renderList()}
+renderer.render(scene,camera)}requestAnimationFrame(animate);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body></html>

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>AeroOps AI — Live Test</title>
+</head>
+<body style="background:#081321;color:white;font-family:Arial;padding:30px">
+
+    <h1>✈️ AeroOps AI — Live Operations</h1>
+    <h3 id="status">Connecting...</h3>
+    <pre id="output"></pre>
+
+    <script>
+        const socket = new WebSocket(
+            "ws://127.0.0.1:8001/ws/operations"
+        );
+
+        socket.onopen = () => {
+            document.getElementById("status").innerText =
+                "🟢 Connected to AeroOps AI";
+        };
+
+        socket.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+
+            document.getElementById("output").innerText =
+                JSON.stringify(data, null, 2);
+        };
+
+        socket.onerror = () => {
+            document.getElementById("status").innerText =
+                "🔴 Connection error";
+        };
+
+        socket.onclose = () => {
+            document.getElementById("status").innerText =
+                "🔴 Disconnected";
+        };
+    </script>
+
+</body>
+</html>
